@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>MIMI POKEDEX</title>
+
+  <style>
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      background:#ffffff;
+      color:#333;
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+      padding:32px 16px;
+      display:flex;
+      justify-content:center;
+    }
+    .aplicacion{
+      width:100%;
+      max-width:1200px;
+    }
+
+    header{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:12px;
+      margin-bottom:18px;
+    }
+
+    h1{font-size:22px;margin:0;color:#e3350d}
+    p.descripcion{margin:0;color:#666;font-size:14px}
+
+    .controles{display:flex;gap:12px;align-items:center;margin-top:10px}
+    input[type="search"]{
+      padding:10px 12px;
+      border-radius:10px;
+      border:1px solid #ccc;
+      background:#fff;
+      color:#333;
+      outline:none;
+      min-width:220px
+    }
+
+    .principal{
+      background:transparent;padding:8px 0 28px;
+    }
+
+    .grid{
+      display:grid;
+      grid-template-columns:repeat(4,1fr);
+      gap:16px;
+    }
+    @media (max-width:1000px){.grid{grid-template-columns:repeat(3,1fr)}}
+    @media (max-width:700px){.grid{grid-template-columns:repeat(2,1fr)}}
+    @media (max-width:420px){.grid{grid-template-columns:1fr}}
+
+    .tarjeta{
+      background:#f9f9f9;
+      border-radius:12px;
+      padding:12px;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+      gap:8px;
+      border:1px solid #ddd;
+      transition:transform .2s ease, box-shadow .2s ease;
+      cursor:pointer;
+    }
+    .tarjeta:hover{
+      transform:translateY(-5px) scale(1.03);
+      box-shadow:0 8px 20px rgba(0,0,0,0.12);
+    }
+
+    .pokemon-imagen{width:120px;height:120px;display:grid;place-items:center}
+    .pokemon-imagen img{max-width:100%;max-height:100%;cursor:pointer}
+    .pokemon-nombre{font-weight:700;text-transform:capitalize;color:#222}
+    .pokemon-id{font-size:12px;color:#888}
+
+    .paginacion{display:flex;gap:8px;justify-content:center;margin-top:18px}
+    .boton{background:#e3350d;color:#fff;border:none;padding:8px 14px;border-radius:10px;cursor:pointer}
+    .boton:disabled{opacity:.4;cursor:not-allowed;background:#ccc}
+
+    .pie{margin-top:18px;color:#666;font-size:13px;text-align:center}
+
+    .cargando{display:flex;justify-content:center;padding:28px}
+    .mensaje-error{color:#b00020;background:#fdecea;padding:10px;border-radius:8px;border:1px solid #f5c6cb;text-align:center}
+
+  </style>
+</head>
+<body>
+  <div class="aplicacion">
+    <header>
+        <div>
+          <h1>Mini Pokédex</h1>
+          <p class="descripcion">Listado de Pokémon — datos desde <strong>pokeapi.co</strong></p>
+        </div>
+        <div class="controles" role="search">
+          <label for="busqueda" class="visually-hidden">Buscar Pokémon</label>
+          <input id="busqueda" type="search" placeholder="Buscar por nombre..." aria-label="Buscar Pokémon" />
+        </div>
+    </header>
+
+    <main class="principal">
+      <section id="grid" class="grid" aria-live="polite"></section>
+      <div id="cargando" class="cargando" style="display:none">Cargando...</div>
+      <div id="error" class="mensaje-error" style="display:none"></div>
+
+      <nav class="paginacion" aria-label="Paginación">
+        <button id="anterior" class="boton">Anterior</button>
+        <button id="siguiente" class="boton">Siguiente</button>
+      </nav>
+
+      <p class="pie">Página: <span id="numeroPagina">1</span></p>
+    </main>
+  </div>
+
+  <script>
+    const API = 'https://pokeapi.co/api/v2/pokemon';
+    const tamanoPagina = 20;
+    let desplazamiento = 0;
+
+    const grid = document.getElementById('grid');
+    const cargando = document.getElementById('cargando');
+    const cajaError = document.getElementById('error');
+    const btnAnterior = document.getElementById('anterior');
+    const btnSiguiente = document.getElementById('siguiente');
+    const numeroPagina = document.getElementById('numeroPagina');
+    const inputBusqueda = document.getElementById('busqueda');
+
+    let pokemonesActuales = [];
+
+    async function obtenerPagina() {
+      mostrarCargando(true);
+      mostrarError(null);
+      try{
+        const respuestaLista = await fetch(`${API}?limit=${tamanoPagina}&offset=${desplazamiento}`);
+        if(!respuestaLista.ok) throw new Error('Error al obtener la lista: ' + respuestaLista.status);
+        const datosLista = await respuestaLista.json();
+
+        const promesas = datosLista.results.map(r => fetch(r.url).then(res=>res.json()));
+        const detalles = await Promise.all(promesas);
+
+        pokemonesActuales = detalles.map(d => ({
+          id:d.id,
+          nombre:d.name,
+          imagen: d.sprites?.other?.['official-artwork']?.front_default || d.sprites?.front_default || '',
+        }));
+
+        mostrarGrid(pokemonesActuales);
+        actualizarControles(datosLista.previous, datosLista.next);
+      }catch(err){
+        console.error(err);
+        mostrarError('No se pudieron cargar los Pokémon. Revisa la consola o intenta de nuevo.');
+        grid.innerHTML='';
+      }finally{
+        mostrarCargando(false);
+      }
+    }
+
+    function mostrarGrid(pokemones){
+      grid.innerHTML = '';
+      if(pokemones.length === 0){
+        grid.innerHTML = '<p style="grid-column:1/-1;color:#666;text-align:center">No hay resultados.</p>';
+        return;
+      }
+
+      const fragmento = document.createDocumentFragment();
+      for(const p of pokemones){
+        const tarjeta = document.createElement('article');
+        tarjeta.className = 'tarjeta';
+        tarjeta.setAttribute('data-nombre', p.nombre.toLowerCase());
+
+        const contenedorImg = document.createElement('div');
+        contenedorImg.className = 'pokemon-imagen';
+
+        const enlace = document.createElement('a');
+        enlace.href = p.imagen || '#';
+        enlace.target = '_blank';
+        enlace.rel = 'noopener noreferrer';
+        enlace.title = `Abrir imagen de ${p.nombre} en nueva pestaña`;
+
+        const img = document.createElement('img');
+        img.alt = p.nombre;
+        img.src = p.imagen || '';
+        img.loading = 'lazy';
+
+        enlace.appendChild(img);
+        contenedorImg.appendChild(enlace);
+
+        const id = document.createElement('div');
+        id.className = 'pokemon-id';
+        id.textContent = `#${String(p.id).padStart(3,'0')}`;
+
+        const nombre = document.createElement('div');
+        nombre.className = 'pokemon-nombre';
+        nombre.textContent = p.nombre;
+
+        tarjeta.appendChild(contenedorImg);
+        tarjeta.appendChild(id);
+        tarjeta.appendChild(nombre);
+
+        fragmento.appendChild(tarjeta);
+      }
+      grid.appendChild(fragmento);
+      numeroPagina.textContent = Math.floor(desplazamiento / tamanoPagina) + 1;
+    }
+
+    function actualizarControles(anterior, siguiente){
+      btnAnterior.disabled = !anterior;
+      btnSiguiente.disabled = !siguiente;
+    }
+
+    function mostrarCargando(mostrar){ cargando.style.display = mostrar ? 'block' : 'none'; }
+    function mostrarError(msg){ cajaError.style.display = msg ? 'block' : 'none'; cajaError.textContent = msg || ''; }
+
+    btnAnterior.addEventListener('click', ()=>{
+      if(desplazamiento === 0) return;
+      desplazamiento = Math.max(0, desplazamiento - tamanoPagina);
+      obtenerPagina();
+    });
+    btnSiguiente.addEventListener('click', ()=>{
+      desplazamiento = desplazamiento + tamanoPagina;
+      obtenerPagina();
+    });
+
+    inputBusqueda.addEventListener('input', async (e)=>{
+      const consulta = e.target.value.trim().toLowerCase();
+      if(!consulta){
+        mostrarGrid(pokemonesActuales);
+        return;
+      }
+
+      try{
+        const respuesta = await fetch(`${API}/${consulta}`);
+        if(!respuesta.ok) throw new Error('No encontrado');
+        const d = await respuesta.json();
+        const pokemon = [{
+          id:d.id,
+          nombre:d.name,
+          imagen: d.sprites?.other?.['official-artwork']?.front_default || d.sprites?.front_default || '',
+        }];
+        mostrarGrid(pokemon);
+      }catch(err){
+        mostrarGrid([]);
+      }
+    });
+
+    obtenerPagina();
+  </script>
+</body>
+</html>
